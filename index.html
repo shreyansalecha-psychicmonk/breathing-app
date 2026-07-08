@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Breathing Exercise</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: #08080f;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    color: #c8c8e8;
+    user-select: none;
+  }
+
+  .round-label {
+    font-size: 0.85rem;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: #4a4a7a;
+    margin-bottom: 2.5rem;
+  }
+
+  .scene {
+    position: relative;
+    width: 280px;
+    height: 280px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 2rem;
+  }
+
+  /* Subtle reference ring */
+  .ring {
+    position: absolute;
+    width: 220px;
+    height: 220px;
+    border-radius: 50%;
+    border: 1px solid #1c1c30;
+  }
+
+  .blob {
+    position: absolute;
+    border-radius: 50%;
+    background: radial-gradient(circle at 38% 35%, #7080ff, #3040b0 60%, #1a207a);
+    box-shadow:
+      0 0 30px rgba(80, 100, 255, 0.25),
+      0 0 80px rgba(60, 80, 220, 0.12);
+    width: 70px;
+    height: 70px;
+  }
+
+  /* Hold pulse ring */
+  .pulse-ring {
+    position: absolute;
+    border-radius: 50%;
+    border: 2px solid rgba(100, 120, 255, 0.3);
+    width: 70px;
+    height: 70px;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  @keyframes pulseOut {
+    0%   { transform: scale(1); opacity: 0.5; }
+    100% { transform: scale(1.35); opacity: 0; }
+  }
+
+  .pulse-ring.active {
+    animation: pulseOut 1.8s ease-out infinite;
+  }
+
+  .phase-label {
+    font-size: 1.6rem;
+    font-weight: 300;
+    letter-spacing: 0.25em;
+    text-transform: uppercase;
+    color: #9099cc;
+    margin-bottom: 0.5rem;
+    min-height: 2.2rem;
+  }
+
+  .timer {
+    font-size: 4rem;
+    font-weight: 100;
+    color: #c0c8ff;
+    min-height: 5rem;
+    line-height: 1;
+    margin-bottom: 0.4rem;
+  }
+
+  .sub {
+    font-size: 0.8rem;
+    color: #383860;
+    letter-spacing: 0.1em;
+    margin-bottom: 3rem;
+    min-height: 1.2rem;
+  }
+
+  /* Round dots */
+  .dots {
+    display: flex;
+    gap: 5px;
+    margin-bottom: 2.5rem;
+    flex-wrap: wrap;
+    justify-content: center;
+    max-width: 240px;
+  }
+
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #1c1c30;
+    transition: background 0.4s;
+  }
+
+  .dot.done { background: #3040a0; }
+  .dot.active { background: #7080ff; }
+
+  button {
+    padding: 0.75rem 3rem;
+    border: 1px solid #2a2a50;
+    background: transparent;
+    color: #8088cc;
+    font-size: 0.95rem;
+    letter-spacing: 0.12em;
+    border-radius: 2rem;
+    cursor: pointer;
+    transition: all 0.25s;
+    text-transform: uppercase;
+  }
+
+  button:hover {
+    border-color: #5060cc;
+    color: #aab0ff;
+    background: #10103a;
+  }
+</style>
+</head>
+<body>
+
+<div class="round-label" id="roundLabel">19 rounds · breathe</div>
+
+<div class="scene">
+  <div class="ring"></div>
+  <div class="pulse-ring" id="pulseRing"></div>
+  <div class="blob" id="blob"></div>
+</div>
+
+<div class="phase-label" id="phaseLabel"></div>
+<div class="timer" id="timer"></div>
+<div class="sub" id="sub">1 → 10 → 1 seconds per phase</div>
+
+<div class="dots" id="dots"></div>
+
+<button id="btn" onclick="toggle()">Start</button>
+
+<script>
+  const ROUNDS = [1,2,3,4,5,6,7,8,9,10,9,8,7,6,5,4,3,2,1];
+  const MIN_PX = 70;
+  const MAX_PX = 230;
+
+  const blob       = document.getElementById('blob');
+  const pulseRing  = document.getElementById('pulseRing');
+  const phaseLbl   = document.getElementById('phaseLabel');
+  const timerEl    = document.getElementById('timer');
+  const roundLbl   = document.getElementById('roundLabel');
+  const subEl      = document.getElementById('sub');
+  const btn        = document.getElementById('btn');
+  const dotsEl     = document.getElementById('dots');
+
+  // Build dots
+  ROUNDS.forEach((_, i) => {
+    const d = document.createElement('div');
+    d.className = 'dot';
+    d.id = 'dot' + i;
+    dotsEl.appendChild(d);
+  });
+
+  let stopped = false;
+  let rafId   = null;
+  let running = false;
+
+  // Ease in-out sine
+  function ease(t) {
+    return -(Math.cos(Math.PI * t) - 1) / 2;
+  }
+
+  function setBlob(px) {
+    blob.style.width  = px + 'px';
+    blob.style.height = px + 'px';
+    pulseRing.style.width  = px + 'px';
+    pulseRing.style.height = px + 'px';
+  }
+
+  function animatePhase(phase, secs) {
+    return new Promise(resolve => {
+      const ms = secs * 1000;
+      let start = null;
+      let from, to;
+
+      if (phase === 'inhale') { from = MIN_PX; to = MAX_PX; pulseRing.classList.remove('active'); }
+      else if (phase === 'exhale') { from = MAX_PX; to = MIN_PX; pulseRing.classList.remove('active'); }
+      else { from = to = MAX_PX; pulseRing.classList.add('active'); }
+
+      phaseLbl.textContent = phase;
+
+      function tick(ts) {
+        if (stopped) { pulseRing.classList.remove('active'); resolve(); return; }
+        if (!start) start = ts;
+        const elapsed = ts - start;
+        const t = Math.min(elapsed / ms, 1);
+        setBlob(from + (to - from) * ease(t));
+        const remaining = Math.ceil((ms - elapsed) / 1000);
+        timerEl.textContent = remaining > 0 ? remaining : (t < 1 ? 1 : 0);
+        if (t < 1) {
+          rafId = requestAnimationFrame(tick);
+        } else {
+          resolve();
+        }
+      }
+
+      rafId = requestAnimationFrame(tick);
+    });
+  }
+
+  async function run() {
+    for (let i = 0; i < ROUNDS.length; i++) {
+      if (stopped) break;
+
+      const secs = ROUNDS[i];
+      roundLbl.textContent = `Round ${i + 1} of 19`;
+      subEl.textContent = `${secs} sec${secs !== 1 ? 's' : ''} per phase`;
+
+      document.getElementById('dot' + i).className = 'dot active';
+
+      for (const phase of ['inhale', 'hold', 'exhale']) {
+        if (stopped) break;
+        await animatePhase(phase, secs);
+      }
+
+      if (!stopped) {
+        document.getElementById('dot' + i).className = 'dot done';
+      }
+    }
+
+    pulseRing.classList.remove('active');
+
+    if (!stopped) {
+      phaseLbl.textContent = 'complete';
+      timerEl.textContent  = '✓';
+      roundLbl.textContent = 'Well done';
+      subEl.textContent    = '19 rounds finished';
+      setBlob(MIN_PX);
+    } else {
+      reset();
+    }
+
+    running = false;
+    btn.textContent = 'Start';
+  }
+
+  function reset() {
+    phaseLbl.textContent = '';
+    timerEl.textContent  = '';
+    roundLbl.textContent = '19 rounds · breathe';
+    subEl.textContent    = '1 → 10 → 1 seconds per phase';
+    setBlob(MIN_PX);
+    ROUNDS.forEach((_, i) => {
+      document.getElementById('dot' + i).className = 'dot';
+    });
+  }
+
+  function toggle() {
+    if (running) {
+      stopped = true;
+      if (rafId) cancelAnimationFrame(rafId);
+      btn.textContent = 'Start';
+      running = false;
+      setTimeout(reset, 50);
+    } else {
+      stopped = false;
+      running = true;
+      btn.textContent = 'Stop';
+      reset();
+      run();
+    }
+  }
+</script>
+</body>
+</html>
